@@ -1,6 +1,6 @@
 # TocaPad
 
-**Slide the edges of your Mac's trackpad to change volume and brightness. Free and open source.**
+**Control your Mac without reaching for the keyboard. Slide your trackpad's edges for volume and brightness, double-tap a corner for any shortcut. Free and open source.**
 
 No account, no analytics. The only thing TocaPad sends anywhere is a daily check for a new
 version on GitHub.
@@ -9,14 +9,24 @@ Slide one finger up or down the **right edge** of the trackpad for volume, or th
 edge** for brightness. A level appears at the top right of the screen as you slide, like
 the one the keyboard keys show.
 
+Slide left or right along the **bottom edge** to move through the apps in your Dock. A strip
+of their icons appears at the bottom of the screen, with the highlighted one magnified; lift
+your finger to open it, or put down a second finger to cancel.
+
+<img src="docs/dock.png" width="362" alt="The strip of Dock app icons with Notes highlighted and magnified">
+
 <img src="docs/menu.png" width="340" alt="TocaPad's menu on the Levels tab: brightness at 78% and volume at 62% drawn up the edges of a small trackpad, with haptic feedback and sensitivity, and tabs for Edges, Corners and General"> <img src="docs/settings-dark.png" width="340" alt="TocaPad's Edges tab in dark mode: an edge for volume and for brightness, ignore while typing, bottom quarter only, cursor freeze and edge width">
 
 ## What it does
 
 - **Volume on the right, brightness on the left,** sliding up or down with one finger. A
   second finger cancels, so scrolling and other gestures still work.
+- **Dock apps on the bottom edge:** Finder, the apps kept in your Dock and any others that
+  are running. A slide that starts at the very bottom of the trackpad picks an app rather
+  than moving the pointer; turn it off under Edges if that gets in the way.
 - **Choose the edges:** put each control on the left, right, top or bottom edge, or turn it
   off. The top and bottom edges slide left and right.
+- **Hold ⌘ to use edges** (off by default): slides count only while Command is down.
 - **Ignore while typing** (on by default): an edge touch that starts just after a key press
   does nothing, so a resting palm can't change the volume.
 - **Haptic feedback:** a light tick under your finger at each step, on Force Touch trackpads.
@@ -32,7 +42,7 @@ the one the keyboard keys show.
   rest your fingers on the trackpad's sides.
 - **Sensitivity** and **edge width** sliders, and **Open at login**.
 - **Hide the menu bar icon** if you like: TocaPad keeps working, and opening it again from
-  Applications or Spotlight shows its settings.
+  Applications or Spotlight shows its menu.
 - The menu has four tabs: **Levels**, **Edges**, **Corners** and **General** (⌘1–⌘4).
 - Works with the built-in trackpad and a Magic Trackpad, including one connected after
   TocaPad starts.
@@ -93,6 +103,7 @@ TocaPad.app/Contents/MacOS/TocaPad --snapshot docs   # redraw the README picture
 | `EdgeEngine.swift` | Turns edge slides and corner taps into volume, brightness and mute; the saved settings |
 | `SystemControls.swift` | Volume and mute through Core Audio; brightness through DisplayServices |
 | `HUD.swift` | The level shown while sliding |
+| `DockSwitcher.swift` | The Dock's apps: reading them, the strip shown while sliding, opening one |
 | `main.swift` | The menu bar item and its panel |
 | `Menu.swift` | The menu and Settings pages |
 | `Corners.swift` | Corner taps: the corners, the actions and running them |

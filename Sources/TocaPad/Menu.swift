@@ -182,6 +182,7 @@ struct MenuContent: View {
                 ForEach(placed.filter { $0.1 != .off }, id: \.1) { level, side in
                     edgeStrip(level, side: side)
                 }
+                if settings.dockSide != .off { dockStrip(side: settings.dockSide) }
                 ForEach(Corner.allCases) { corner in
                     if settings.corners[corner]?.isSet == true {
                         Circle().fill(Theme.accent).frame(width: 5, height: 5)
@@ -194,7 +195,7 @@ struct MenuContent: View {
             }
             .frame(height: 118)
             .accessibilityElement(children: .combine)
-            Text(Strings.current.slideHint)
+            Text(settings.commandOnly ? Strings.current.slideHintCommand : Strings.current.slideHint)
                 .font(.system(size: 11)).foregroundStyle(Theme.secondary)
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
@@ -223,6 +224,19 @@ struct MenuContent: View {
         .padding(side.horizontal ? .horizontal : .vertical, 20)
         .padding(side.horizontal ? .vertical : .horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: side.alignment)
+    }
+
+    /// The Dock's edge, drawn as a row of little app tiles.
+    private func dockStrip(side: EdgeSide) -> some View {
+        let layout = side.horizontal ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 4))
+        return layout {
+            ForEach(0..<7, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Theme.green).frame(width: 7, height: 7)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: side.alignment)
+        .accessibilityLabel(Strings.fill(Strings.current.edgeAccessibility, Strings.current.dockApps, side.title))
     }
 
     private func padReading(_ level: PadLevel, alignment: HorizontalAlignment) -> some View {
@@ -279,6 +293,10 @@ struct MenuContent: View {
             sideRow(Strings.current.volume, "speaker.wave.2.fill", $settings.volumeSide)
             Divider()
             sideRow(Strings.current.brightness, "sun.max.fill", $settings.brightnessSide)
+            Divider()
+            sideRow(Strings.current.dockApps, "dock.rectangle", $settings.dockSide, detail: Strings.current.dockDetail)
+            Divider()
+            row(Strings.current.commandOnly, Strings.current.commandOnlyDetail, "command", $settings.commandOnly)
             Divider()
             row(Strings.current.typingGuard, Strings.current.typingGuardDetail, "keyboard", $settings.typingGuard)
             Divider()
@@ -411,14 +429,16 @@ struct MenuContent: View {
     }
 
     /// A control and the edge it sits on, chosen from a menu.
-    private func sideRow(_ title: String, _ symbol: String, _ side: Binding<EdgeSide>) -> some View {
+    private func sideRow(_ title: String, _ symbol: String, _ side: Binding<EdgeSide>, detail custom: String? = nil) -> some View {
         let value = side.wrappedValue
-        let detail = value == .off ? Strings.current.notOnEdge : value.horizontal ? Strings.current.slideSideways : Strings.current.slideVertical
+        let detail = value == .off ? Strings.current.notOnEdge
+            : custom ?? (value.horizontal ? Strings.current.slideSideways : Strings.current.slideVertical)
         return HStack(spacing: 10) {
             icon(symbol)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 13, weight: .medium))
                 Text(detail).font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 6)
             Menu {

@@ -19,25 +19,37 @@ final class Settings: ObservableObject {
     }
     @Published var cursorFreeze: Bool { didSet { d.set(cursorFreeze, forKey: "cursorFreeze") } }
     @Published var bottomQuarter: Bool { didSet { d.set(bottomQuarter, forKey: "bottomQuarter") } }
+    /// Edges do nothing unless Command is down when the slide starts.
+    @Published var commandOnly: Bool { didSet { d.set(commandOnly, forKey: "commandOnly") } }
     /// Which trackpad edge each control lives on. Two controls never share an edge: picking a
     /// taken edge moves the other control to the one this control left.
     @Published var volumeSide: EdgeSide {
         didSet {
             d.set(volumeSide.rawValue, forKey: "volumeSide")
             if volumeSide != .off && brightnessSide == volumeSide { brightnessSide = oldValue }
+            if volumeSide != .off && dockSide == volumeSide { dockSide = oldValue }
         }
     }
     @Published var brightnessSide: EdgeSide {
         didSet {
             d.set(brightnessSide.rawValue, forKey: "brightnessSide")
             if brightnessSide != .off && volumeSide == brightnessSide { volumeSide = oldValue }
+            if brightnessSide != .off && dockSide == brightnessSide { dockSide = oldValue }
+        }
+    }
+    /// The edge that moves through the Dock's apps.
+    @Published var dockSide: EdgeSide {
+        didSet {
+            d.set(dockSide.rawValue, forKey: "dockSide")
+            if dockSide != .off && volumeSide == dockSide { volumeSide = oldValue }
+            if dockSide != .off && brightnessSide == dockSide { brightnessSide = oldValue }
         }
     }
     @Published var sensitivity: Double { didSet { d.set(sensitivity, forKey: "sensitivity") } }
     @Published var edgeWidth: Double { didSet { d.set(edgeWidth, forKey: "edgeWidth") } }
     /// Ignores edge touches that start just after a key press, so a resting palm can't slide.
     @Published var typingGuard: Bool { didSet { d.set(typingGuard, forKey: "typingGuard") } }
-    /// Off hides the menu bar icon; opening TocaPad again from Applications shows Settings.
+    /// Off hides the menu bar icon; opening TocaPad again from Applications shows the menu.
     @Published var showInMenuBar: Bool { didSet { d.set(showInMenuBar, forKey: "showInMenuBar") } }
     @Published var openAtLogin: Bool {
         didSet {
@@ -72,9 +84,13 @@ final class Settings: ObservableObject {
         let swapped = d.bool(forKey: "swapSides")
         volumeSide = d.string(forKey: "volumeSide").flatMap(EdgeSide.init) ?? (swapped ? .left : .right)
         brightnessSide = d.string(forKey: "brightnessSide").flatMap(EdgeSide.init) ?? (swapped ? .right : .left)
+        // New in this version: the bottom edge, unless another control is already there.
+        let bottomTaken = [d.string(forKey: "volumeSide"), d.string(forKey: "brightnessSide")].contains(EdgeSide.bottom.rawValue)
+        dockSide = d.string(forKey: "dockSide").flatMap(EdgeSide.init) ?? (bottomTaken ? .off : .bottom)
         sensitivity = d.double(forKey: "sensitivity")
         edgeWidth = d.double(forKey: "edgeWidth")
         typingGuard = d.bool(forKey: "typingGuard")
+        commandOnly = d.bool(forKey: "commandOnly")
         showInMenuBar = d.bool(forKey: "showInMenuBar")
         openAtLogin = SMAppService.mainApp.status == .enabled
     }
@@ -98,7 +114,7 @@ final class Status: ObservableObject {
     }
 }
 
-enum Control { case volume, brightness }
+enum Control { case volume, brightness, dock }
 
 /// A trackpad edge a control can sit on.
 enum EdgeSide: String, CaseIterable, Identifiable {
@@ -117,12 +133,13 @@ enum EdgeSide: String, CaseIterable, Identifiable {
     var horizontal: Bool { self == .top || self == .bottom }
 }
 
-/// Turns one finger sliding along a trackpad edge into volume or brightness changes, and a
-/// double tap in the top-right corner into mute.
+/// Turns one finger sliding along a trackpad edge into volume or brightness changes or a
+/// move through the Dock's apps, and a double tap in a corner into that corner's action.
 final class EdgeEngine {
     private let settings: Settings
     private let status: Status
     private let hud: HUD
+    private let dock = DockSwitcher()
 
     /// One finger being followed on one trackpad.
     private struct Track {
@@ -136,6 +153,8 @@ final class EdgeEngine {
         var active = false
         var value: Float = 0
         var step = 0
+        /// Travel not yet turned into a move along the Dock.
+        var travel: Float = 0
         var cursor: CGPoint
     }
 
@@ -160,6 +179,10 @@ final class EdgeEngine {
 
         if down.isEmpty {
             if let t = tracks[device], !blocked.contains(device) {
+                if t.active && t.control == .dock {
+                    dock.commit()
+                    tracks[device] = nil  // Committed, so end() has nothing to cancel.
+                }
                 checkTap(t, time: time)
             }
             end(device)
@@ -188,20 +211,52 @@ final class EdgeEngine {
         // Along the edge and across it, in trackpad units.
         let along = t.horizontal ? dx : dy, across = t.horizontal ? dy : dx
         if let control = t.control, !t.active {
-            if abs(along) > 0.025 && abs(along) > abs(across) * 1.3 {
+            // The Dock takes a longer slide, since letting go opens an app.
+            let needed: Float = control == .dock ? 0.05 : 0.025
+            if abs(along) > needed && abs(along) > abs(across) * 1.3 {
+                // Without Command this is just the pointer.
+                if settings.commandOnly && !NSEvent.modifierFlags.contains(.command) {
+                    t.control = nil
+                    tracks[device] = t
+                    return
+                }
+                // A pressed trackpad is a drag, not a slide through the Dock.
+                if control == .dock && (CGEventSource.buttonState(.combinedSessionState, button: .left) || !dock.begin()) {
+                    t.control = nil
+                    tracks[device] = t
+                    return
+                }
                 t.active = true
-                t.value = control == .volume ? (Volume.isMuted ? 0 : Volume.level) : Brightness.level
+                switch control {
+                case .volume: t.value = Volume.isMuted ? 0 : Volume.level
+                case .brightness: t.value = Brightness.level
+                case .dock: break
+                }
                 t.step = Int((t.value * steps).rounded())
                 t.lastX = f.x
                 t.lastY = f.y
                 if settings.cursorFreeze { freeze(at: t.cursor) }
-                show(control, t.value)
+                if control != .dock { show(control, t.value) }
             } else if abs(across) > (t.horizontal ? 0.09 : 0.06) {
                 t.control = nil  // Moving away from the edge is just the pointer.
             }
         }
 
-        if t.active, let control = t.control {
+        if t.active && t.control == .dock {
+            t.travel += t.horizontal ? f.x - t.lastX : f.y - t.lastY
+            // Trackpad travel per app: about 6% at the default sensitivity.
+            let stride = 0.08 / Float(settings.sensitivity)
+            let moves = Int(t.travel / stride)
+            if moves != 0 {
+                if dock.move(moves) {
+                    t.travel -= Float(moves) * stride
+                    if settings.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+                } else {
+                    t.travel = 0  // At an end, so sliding back responds at once.
+                }
+            }
+            if frozen { CGWarpMouseCursorPosition(t.cursor) }
+        } else if t.active, let control = t.control {
             let fine = NSEvent.modifierFlags.contains([.shift, .option])
             let gain = Float(settings.sensitivity) * (fine ? 0.25 : 1)
             let delta = t.horizontal ? f.x - t.lastX : f.y - t.lastY
@@ -225,7 +280,7 @@ final class EdgeEngine {
         if settings.typingGuard && Self.secondsSinceKeyPress < Self.typingPause { return nil }
         let w = Float(settings.edgeWidth)
         var best: (control: Control, side: EdgeSide, distance: Float)?
-        for (control, side) in [(Control.volume, settings.volumeSide), (.brightness, settings.brightnessSide)] {
+        for (control, side) in [(Control.volume, settings.volumeSide), (.brightness, settings.brightnessSide), (.dock, settings.dockSide)] {
             if side == .off { continue }
             if settings.bottomQuarter && !side.horizontal && y > 0.25 { continue }
             // Distance from the edge as a share of the trackpad's width, so a top or bottom
@@ -263,6 +318,8 @@ final class EdgeEngine {
         case .brightness:
             Brightness.level = value
             status.brightness = value
+        case .dock:
+            break
         }
     }
 
@@ -272,6 +329,8 @@ final class EdgeEngine {
             hud.show(kind: .volume, value: value, muted: false, unavailable: !Volume.isAdjustable)
         case .brightness:
             hud.show(kind: .brightness, value: value, muted: false, unavailable: !Brightness.isAdjustable)
+        case .dock:
+            break
         }
     }
 
@@ -315,10 +374,12 @@ final class EdgeEngine {
         tracks.removeAll()
         blocked.removeAll()
         lastTap = nil
+        dock.cancel()
         if frozen { unfreeze() }
     }
 
     private func end(_ device: UnsafeMutableRawPointer) {
+        if let t = tracks[device], t.active, t.control == .dock { dock.cancel() }
         tracks[device] = nil
         if frozen && !tracks.values.contains(where: \.active) { unfreeze() }
     }

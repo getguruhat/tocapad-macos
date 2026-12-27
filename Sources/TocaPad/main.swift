@@ -37,10 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.status.refresh()
         })
 
-        // With the icon hidden, opening TocaPad by hand is the only way in, so show Settings,
+        // With the icon hidden, opening TocaPad by hand is the only way in, so show the menu,
         // but not when it starts at login.
         if !settings.showInMenuBar && !launchedAtLogin && ProcessInfo.processInfo.systemUptime > 180 {
-            DispatchQueue.main.async { self.menu.show(tab: .general) }
+            DispatchQueue.main.async { self.menu.show(tab: .levels) }
         }
 
         // Trackpads stop sending after sleep; listen again on wake.
@@ -49,9 +49,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Opening TocaPad again from Applications, Spotlight or the Dock shows Settings.
+    /// Opening TocaPad again from Applications, Spotlight or the Dock shows Levels.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        menu.show(tab: .general)
+        menu.show(tab: .levels)
         return false
     }
 
